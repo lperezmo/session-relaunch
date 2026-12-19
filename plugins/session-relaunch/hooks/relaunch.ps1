@@ -193,15 +193,51 @@ function ConvertTo-CrtArg([string]$value) {
     return '"' + $escaped + '"'
 }
 
+# One argument as cmd.exe needs it when the command is a .cmd or .bat file.
+# cmd does not know the \" escape, so a value quoted by ConvertTo-CrtArg can
+# close its quotes early and run the rest as a command. Here a quote is doubled
+# instead (the shim's target still reads that as one quote) and % cannot start
+# a variable. A line break cannot be passed at all; the caller checks for one.
+function ConvertTo-BatArg([string]$value) {
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $slashes = 0
+
+    foreach ($c in $value.ToCharArray()) {
+        if ($c -eq [char]'\') {
+            $slashes++
+        } else {
+            if ($c -eq [char]'"') {
+                [void]$sb.Append([char]'\', $slashes)
+                [void]$sb.Append('"')
+            } elseif ($c -eq [char]'%') {
+                [void]$sb.Append('%%cd:~,')
+            }
+
+            $slashes = 0
+        }
+
+        [void]$sb.Append($c)
+    }
+
+    [void]$sb.Append([char]'\', $slashes)
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+
 # The script the new tab runs: delete its own file, drop the old session's
 # variables, enter the folder, wait for the old PID, then start the command.
 # The command is resolved there, so `claude` is whatever PATH holds after an
 # auto-update. An exe gets one command line built here, because 5.1 splits
 # values like {"a":["b c"]} when it passes them to a native exe itself; a
+# .cmd shim gets one quoted for cmd.exe, which is started by full path; a
 # .ps1 shim gets the raw values.
 function New-TabScript([int]$waitPid, [string]$command, [string[]]$arguments, [string]$title, [int]$waitSeconds, [string]$location, [string]$codeMode) {
     $raw = ($arguments | ForEach-Object { Quote-Ps $_ }) -join ', '
     $crt = Quote-Ps (($arguments | ForEach-Object { ConvertTo-CrtArg $_ }) -join ' ')
+    $bat = Quote-Ps (($arguments | ForEach-Object { ConvertTo-BatArg $_ }) -join ' ')
+    $batOk = '$true'
+    if ($arguments | Where-Object { $_ -match '[\r\n]' }) { $batOk = '$false' }
     $codeLine = ''
     $codeManual = ''
     $codeClear = ''
@@ -239,10 +275,18 @@ try {
 if (-not `$cmd) {
     Write-Host $(Quote-Ps "Could not find $command. Run it yourself:")
     Write-Host $manual
+} elseif (`$cmd.CommandType -eq 'Application' -and `$cmd.Extension -match '^\.(cmd|bat)`$' -and -not $batOk) {
+    Write-Host 'An argument holds a line break, which a .cmd file cannot be given safely. Run it yourself:'
+    Write-Host $manual
 } elseif (`$cmd.CommandType -eq 'Application') {
     `$psi = New-Object System.Diagnostics.ProcessStartInfo
-    `$psi.FileName = `$cmd.Path
-    `$psi.Arguments = $crt
+    if (`$cmd.Extension -match '^\.(cmd|bat)`$') {
+        `$psi.FileName = Join-Path `$env:SystemRoot 'System32\cmd.exe'
+        `$psi.Arguments = '/e:ON /v:OFF /d /c ""' + `$cmd.Path + '" ' + $bat + '"'
+    } else {
+        `$psi.FileName = `$cmd.Path
+        `$psi.Arguments = $crt
+    }
     `$psi.WorkingDirectory = (Get-Location).ProviderPath
     `$psi.UseShellExecute = `$false
     `$child = [System.Diagnostics.Process]::Start(`$psi)
@@ -308,25 +352,32 @@ function Write-TabScript([string]$script) {
 function Start-Tab([string]$script, [string]$dir, [string]$title, [bool]$keepOpen) {
     $file = Write-TabScript $script
 
+    # Full paths: given a bare name, Start-Process and wt can pick up a
+    # powershell.exe or wt.exe sitting in the current folder, which is the
+    # project. Get-Command looks on PATH only.
+    $psExe = Join-Path $PSHOME 'powershell.exe'
+    $wt = Get-Command wt.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+
     try {
         # Bypass is process scoped and only lets this unsigned local file run.
         $shell = '-NoLogo'
         if ($keepOpen) { $shell += ' -NoExit' }
         $shell += ' -ExecutionPolicy Bypass -File '
 
-        if ($env:WT_SESSION) {
+        if ($env:WT_SESSION -and $wt) {
             # -w 0 is the current Windows Terminal window. wt splits its own
             # arguments on `;` unless escaped as `\;`.
             $wtDir = ConvertTo-CrtArg $dir.Replace(';', '\;')
             $wtTitle = ConvertTo-CrtArg $title.Replace(';', '\;')
             $wtFile = ConvertTo-CrtArg $file.Replace(';', '\;')
-            Start-Process -FilePath 'wt.exe' -ArgumentList "-w 0 new-tab -d $wtDir --title $wtTitle powershell.exe $shell$wtFile"
+            $wtPs = ConvertTo-CrtArg $psExe.Replace(';', '\;')
+            Start-Process -FilePath $wt.Source -ArgumentList "-w 0 new-tab -d $wtDir --title $wtTitle $wtPs $shell$wtFile"
             return 'windows-terminal'
         }
 
         # The script enters the folder itself; -WorkingDirectory would treat
         # [ and ] in it as wildcards and fail.
-        Start-Process -FilePath 'powershell.exe' -ArgumentList ($shell + (ConvertTo-CrtArg $file))
+        Start-Process -FilePath $psExe -ArgumentList ($shell + (ConvertTo-CrtArg $file))
         return 'console'
     } catch {
         Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue

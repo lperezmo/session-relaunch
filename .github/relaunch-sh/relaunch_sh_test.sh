@@ -467,6 +467,19 @@ case_title_short_id_trailing_slash() {
     check args "$D/out" --resume abc --verbose
 }
 
+# A folder name with an escape and a bell in it cannot end the title sequence.
+case_title_drops_control_chars() {
+    need_cc || return
+    local odd
+    odd=$(printf 'pro\033]0;x\007j')
+    mkdir -p "$D/$odd"
+    set_relaunch --session-id "$SID" --cwd "$D/$odd" --wait-seconds 120 --dry-run
+    fake --verbose
+    expect_ok_exit
+    check eq "$D/out" ok true
+    check eq "$D/out" title "\"pro]0;xj $SHORT\""
+}
+
 # RELAUNCH_CLAUDE_PID names a process that is not an ancestor.
 case_claude_pid_override() {
     local pid
@@ -1082,6 +1095,7 @@ for name in \
     empty_arg_kept \
     newline_in_arg_kept \
     title_short_id_trailing_slash \
+    title_drops_control_chars \
     claude_pid_override \
     no_claude_ancestor \
     missing_session_id \
