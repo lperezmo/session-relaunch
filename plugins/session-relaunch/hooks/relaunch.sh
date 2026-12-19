@@ -141,6 +141,8 @@ CLI_SCRIPT_RE='(claude-code/.*\.[cm]?js|/claude(\.[cm]?js)?)$'
 
 # Reads a process's exact argv on macOS through sysctl KERN_PROCARGS2:
 # int argc, the exec path, NUL padding, then argc NUL-terminated strings.
+# Run with python3 -I: plain `python3 -c` imports from the current folder
+# first, so a struct.py or ctypes.py in the project would run here.
 PROCARGS_PY='
 import ctypes, struct, sys
 libc = ctypes.CDLL(None)
@@ -226,7 +228,7 @@ read_argv() {
         if [ -n "$MAC_PY" ]; then
             while IFS= read -r -d '' a; do
                 ARGV+=("$a")
-            done < <("$MAC_PY" -c "$PROCARGS_PY" "$1" 2>/dev/null)
+            done < <("$MAC_PY" -I -c "$PROCARGS_PY" "$1" 2>/dev/null)
         fi
 
         if [ ${#ARGV[@]} -eq 0 ]; then
@@ -857,6 +859,9 @@ done
 LEAF=${DIR##*/}
 [ -n "$LEAF" ] || LEAF=$CWD_ARG
 TITLE="$LEAF ${SESSION_ID:0:8}"
+# The title is printed inside an escape sequence in the new tab, so a control
+# character in the folder name could end it and start one of its own.
+TITLE=${TITLE//[[:cntrl:]]/}
 
 [ "$BACKGROUND" = 1 ] && relaunch_background
 
