@@ -79,6 +79,7 @@ describe('parseLaunch', () => {
 describe('isModelFlag', () => {
   test('ids and aliases pass', () => {
     expect(isModelFlag('claude-opus-5-6')).toBe(true)
+    expect(isModelFlag('claude-opus-5-5')).toBe(true)
     expect(isModelFlag('sonnet')).toBe(true)
     expect(isModelFlag('claude-opus-5-6[1m]')).toBe(true)
     expect(isModelFlag('us.anthropic.claude-sonnet-5-6-v1:0')).toBe(true)
