@@ -99,7 +99,7 @@ export function commandLine(exe: string, args: readonly string[]): string {
  *
  * Probed on 2.1.288 it is the model id (`claude-opus-5-5`); an alias
  * (`opus`), a provider id (`us.anthropic.claude-...`) or a `[1m]` suffix also
- * pass. A display name (`Opus 5.5`, anything with spaces or brackets other
+ * pass. A display name (`Opus 5.6`, anything with spaces or brackets other
  * than the suffix) does not, so the new session keeps its original flags.
  *
  * @param model what `$.session.model()` returned
