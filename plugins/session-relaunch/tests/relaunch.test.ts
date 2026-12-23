@@ -78,14 +78,15 @@ describe('parseLaunch', () => {
 
 describe('isModelFlag', () => {
   test('ids and aliases pass', () => {
+    expect(isModelFlag('claude-opus-5-6')).toBe(true)
     expect(isModelFlag('claude-opus-5-5')).toBe(true)
     expect(isModelFlag('sonnet')).toBe(true)
-    expect(isModelFlag('claude-opus-5-5[1m]')).toBe(true)
-    expect(isModelFlag('us.anthropic.claude-sonnet-5-5-v1:0')).toBe(true)
+    expect(isModelFlag('claude-opus-5-6[1m]')).toBe(true)
+    expect(isModelFlag('us.anthropic.claude-sonnet-5-6-v1:0')).toBe(true)
   })
 
   test('display names and junk do not', () => {
-    expect(isModelFlag('Opus 5.5')).toBe(false)
+    expect(isModelFlag('Opus 5.6')).toBe(false)
     expect(isModelFlag('Sonnet (1M context)')).toBe(false)
     expect(isModelFlag('')).toBe(false)
     expect(isModelFlag('--dangerously-skip-permissions')).toBe(false)
